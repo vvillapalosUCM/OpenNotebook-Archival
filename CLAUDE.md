@@ -216,3 +216,24 @@ See dedicated CLAUDE.md files for detailed guidance:
 - **Issues**: https://github.com/lfnovo/open-notebook/issues
 - **License**: MIT (see LICENSE)
 
+---
+
+## Batch integration and GitHub Actions
+
+**Batches**
+
+- Small pull requests target a `lote/<name>` branch, not `main`. Group 3 to 5 related changes per batch.
+- Open the batch pull request into `main` once every change is in. Opened earlier, each merge repeats the tests.
+- Dependencies, installers and workflows go in their own pull request into `main`.
+- If the batch fails, fix it on the batch branch and rerun only what failed.
+
+**Runs and storage**
+
+- Test locally and group commits before pushing: every push to an open pull request starts the tests.
+- Pull requests do not keep artifacts, except evidence of a failure. Keep them for 3 days at most.
+- Versions are published as Releases. Do not add ZIP files, installers, models or databases to the repository.
+
+**When adding or changing a workflow**
+
+- Run `push` only on `main` and tags; branches are tested in their pull request, including those into `lote/**`.
+- Use `concurrency` with cancellation, `timeout-minutes` on every job and `permissions: contents: read`.
