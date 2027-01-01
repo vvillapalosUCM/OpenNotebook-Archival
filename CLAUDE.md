@@ -236,4 +236,7 @@ See dedicated CLAUDE.md files for detailed guidance:
 **When adding or changing a workflow**
 
 - Run `push` only on `main` and tags; branches are tested in their pull request, including those into `lote/**`.
-- Use `concurrency` with cancellation, `timeout-minutes` on every job and `permissions: contents: read`.
+- Use `concurrency` with cancellation on pull requests, `timeout-minutes` on every job and `permissions: contents: read`.
+- Do not trim secret, dependency or static-analysis checks: they run on every pull request.
+- Pin actions by SHA. Do not use `pull_request_target` or put pull request data (title, branch, message) inside `run:`.
+- Review external changes to `CLAUDE.md` and workflows as code before running an agent on that branch.
