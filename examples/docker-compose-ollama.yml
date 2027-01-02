@@ -22,7 +22,7 @@
 #   1. Copy this file to the repository root as docker-compose.yml
 #   2. Copy .env.example to .env and replace every CHANGE_ME value with a
 #      long random string (for example: openssl rand -base64 32).
-#      The API refuses to start with template or weak values.
+#      The API serves no data while the password is a template or weak value.
 #   3. Run: docker compose up -d --build
 #   4. Pull a model: docker compose exec ollama ollama pull mistral
 #   5. Configure Ollama in UI: Settings → API Keys → Add Ollama (URL: http://ollama:11434)
@@ -79,7 +79,7 @@ services:
       - SURREAL_DATABASE=${SURREAL_DATABASE:-open_notebook}
 
       # Ollama connection
-      - OLLAMA_BASE_URL=http://ollama:11434
+      - OLLAMA_API_BASE=http://ollama:11434  # overrides the host address in .env
     volumes:
       - notebook_data:/app/data  # named volume: the image runs as a non-root user
     depends_on:

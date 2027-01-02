@@ -111,7 +111,7 @@ User documentation is at @docs/
 
 ### 5. Authentication
 - **Current**: Single shared password (`Authorization: Bearer <OPEN_NOTEBOOK_PASSWORD>`) with temporary lockout after repeated failed attempts; designed for one person on one computer, not for multi-user or network deployments
-- **Fail-closed startup**: the API refuses to start without `OPEN_NOTEBOOK_PASSWORD`, or when it or `OPEN_NOTEBOOK_ENCRYPTION_KEY` is a template placeholder or well-known weak value (`open_notebook/utils/secret_policy.py`). `OPEN_NOTEBOOK_ALLOW_NO_PASSWORD=true` disables authentication for local development only
+- **Fail-closed**: the API refuses to start without `OPEN_NOTEBOOK_PASSWORD`, and protected endpoints answer 503 while it is a template, documentation or well-known weak value (`open_notebook/utils/secret_policy.py`). The encryption key and the database password only log a warning: changing them in `.env` alone would lock existing installations out of their data. `OPEN_NOTEBOOK_ALLOW_NO_PASSWORD=true` disables authentication for local development only
 - **Never** add default passwords, example secrets or `0.0.0.0` bindings to code, compose files or docs
 
 ---
@@ -217,3 +217,27 @@ See dedicated CLAUDE.md files for detailed guidance:
 - **Issues**: https://github.com/lfnovo/open-notebook/issues
 - **License**: MIT (see LICENSE)
 
+---
+
+## Batch integration and GitHub Actions
+
+**Batches**
+
+- Small pull requests target a `lote/<name>` branch, not `main`. Group 3 to 5 related changes per batch.
+- Open the batch pull request into `main` once every change is in. Opened earlier, each merge repeats the tests.
+- Dependencies, installers and workflows go in their own pull request into `main`.
+- If the batch fails, fix it on the batch branch and rerun only what failed.
+
+**Runs and storage**
+
+- Test locally and group commits before pushing: every push to an open pull request starts the tests.
+- Pull requests do not keep artifacts, except evidence of a failure. Keep them for 3 days at most.
+- Versions are published as Releases. Do not add ZIP files, installers, models or databases to the repository.
+
+**When adding or changing a workflow**
+
+- Run `push` only on `main` and tags; branches are tested in their pull request, including those into `lote/**`.
+- Use `concurrency` with cancellation on pull requests, `timeout-minutes` on every job and `permissions: contents: read`.
+- Do not trim secret, dependency or static-analysis checks: they run on every pull request.
+- Pin actions by SHA. Do not use `pull_request_target` or put pull request data (title, branch, message) inside `run:`.
+- Review external changes to `CLAUDE.md` and workflows as code before running an agent on that branch.

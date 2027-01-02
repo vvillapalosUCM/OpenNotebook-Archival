@@ -159,19 +159,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- **Placeholder and well-known weak secrets are rejected at startup.** The
-  API refuses to start when `OPEN_NOTEBOOK_PASSWORD` or
-  `OPEN_NOTEBOOK_ENCRYPTION_KEY` is still a value from a template or the
-  documentation (`CHANGE_ME_…`, `⚠️_CAMBIAR_ESTO_…`, `your-secret-key`,
-  `my-secret-passphrase`…) or a well-known weak value (`admin`, `root`,
-  `password123`…), including values read from `*_FILE` Docker secrets. A
-  placeholder `SURREAL_PASSWORD` is also fatal; a weak one only logs a
-  warning, since the database is normally reachable only inside Docker.
-  Values shorter than 12 characters log a warning. Logic in
-  `open_notebook/utils/secret_policy.py`, tests in
-  `tests/api/test_secret_policy.py`. Changing an encryption key that was a
-  placeholder means provider API keys stored in the database must be
-  entered again.
+- **Example and well-known weak passwords give no access to data.** While
+  `OPEN_NOTEBOOK_PASSWORD` is a value from a template or the documentation
+  (`CHANGE_ME_…`, `⚠️_CAMBIAR_ESTO_…`, `your_secure_password`…) or a
+  well-known weak one (`admin`, `root`, `password123`…), including values
+  read from `*_FILE` Docker secrets, protected endpoints answer 503 and the
+  login screen explains why. An example or weak
+  `OPEN_NOTEBOOK_ENCRYPTION_KEY` or `SURREAL_PASSWORD` only logs a warning,
+  because changing them in `.env` alone would lock existing installations
+  out of their stored keys or database. Values shorter than 12 characters
+  log a warning. Logic in `open_notebook/utils/secret_policy.py`, tests in
+  `tests/api/test_secret_policy.py`.
 - **Startup warning when API docs are public.** With
   `OPEN_NOTEBOOK_PUBLIC_DOCS=true`, `/docs`, `/redoc` and `/openapi.json`
   are served without authentication; the API now logs a warning saying so.

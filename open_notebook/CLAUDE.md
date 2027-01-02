@@ -116,7 +116,7 @@ User documentation is at @docs/
 
 ### 6. Authentication
 - **Current**: Single shared password (`Authorization: Bearer <OPEN_NOTEBOOK_PASSWORD>`) with temporary lockout after repeated failed attempts; designed for one person on one computer, not for multi-user or network deployments
-- **Fail-closed startup**: the API refuses to start without `OPEN_NOTEBOOK_PASSWORD`, or when it or `OPEN_NOTEBOOK_ENCRYPTION_KEY` is a template placeholder or well-known weak value (`open_notebook/utils/secret_policy.py`). `OPEN_NOTEBOOK_ALLOW_NO_PASSWORD=true` disables authentication for local development only
+- **Fail-closed**: the API refuses to start without `OPEN_NOTEBOOK_PASSWORD`, and protected endpoints answer 503 while it is a template, documentation or well-known weak value (`open_notebook/utils/secret_policy.py`). The encryption key and the database password only log a warning: changing them in `.env` alone would lock existing installations out of their data. `OPEN_NOTEBOOK_ALLOW_NO_PASSWORD=true` disables authentication for local development only
 - **Never** add default passwords, example secrets or `0.0.0.0` bindings to code, compose files or docs
 
 ---

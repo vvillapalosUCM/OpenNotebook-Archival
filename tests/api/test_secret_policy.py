@@ -70,71 +70,69 @@ def clean_env(monkeypatch):
     return monkeypatch
 
 
-def test_startup_rejects_placeholder_password(clean_env):
-    from api.main import _check_secret_values
+@pytest.fixture
+def warnings_logged():
+    from loguru import logger
 
-    clean_env.setenv("OPEN_NOTEBOOK_PASSWORD", "CHANGE_ME_TO_A_STRONG_PASSWORD")
-    clean_env.setenv("OPEN_NOTEBOOK_ENCRYPTION_KEY", GOOD)
-    with pytest.raises(RuntimeError, match="OPEN_NOTEBOOK_PASSWORD"):
-        _check_secret_values()
-
-
-def test_startup_rejects_placeholder_encryption_key(clean_env):
-    from api.main import _check_secret_values
-
-    clean_env.setenv("OPEN_NOTEBOOK_PASSWORD", GOOD)
-    clean_env.setenv("OPEN_NOTEBOOK_ENCRYPTION_KEY", "change-me-to-a-secret-string")
-    with pytest.raises(RuntimeError, match="OPEN_NOTEBOOK_ENCRYPTION_KEY"):
-        _check_secret_values()
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(str(message)), level="WARNING")
+    yield lines
+    logger.remove(sink)
 
 
-def test_startup_rejects_weak_password(clean_env):
-    from api.main import _check_secret_values
+@pytest.mark.parametrize(
+    "value", ["CHANGE_ME_TO_A_STRONG_PASSWORD", "your_secure_password", "admin", "Password123!"]
+)
+def test_public_passwords_are_refused(value):
+    from api.auth import is_placeholder_secret
 
-    clean_env.setenv("OPEN_NOTEBOOK_PASSWORD", "admin")
-    with pytest.raises(RuntimeError, match="weak"):
-        _check_secret_values()
+    assert is_placeholder_secret(value)
 
 
-def test_startup_rejects_placeholder_from_secret_file(clean_env, tmp_path):
-    from api.main import _check_secret_values
+@pytest.mark.parametrize("value", [GOOD, "Ab3-xyz", "contraseña", "", None])
+def test_other_passwords_are_not_refused(value):
+    """Short passwords only warn: refusing them would lock out existing users."""
+    from api.auth import is_placeholder_secret
+
+    assert not is_placeholder_secret(value)
+
+
+def test_placeholder_from_secret_file_is_refused(clean_env, tmp_path):
+    from api.auth import is_placeholder_secret
+    from open_notebook.utils.encryption import get_secret_from_env
 
     secret_file = tmp_path / "password"
     secret_file.write_text("your_secure_password\n")
     clean_env.setenv("OPEN_NOTEBOOK_PASSWORD_FILE", str(secret_file))
-    with pytest.raises(RuntimeError, match="OPEN_NOTEBOOK_PASSWORD"):
-        _check_secret_values()
+    assert is_placeholder_secret(get_secret_from_env("OPEN_NOTEBOOK_PASSWORD"))
 
 
-def test_startup_rejects_placeholder_db_password(clean_env):
-    from api.main import _check_secret_values
-
-    clean_env.setenv("OPEN_NOTEBOOK_PASSWORD", GOOD)
-    clean_env.setenv("SURREAL_PASSWORD", "CHANGE_ME_TO_A_LONG_RANDOM_DB_PASSWORD")
-    with pytest.raises(RuntimeError, match="SURREAL_PASSWORD"):
-        _check_secret_values()
-
-
-def test_startup_only_warns_for_weak_db_password(clean_env):
-    from api.main import _check_secret_values
+@pytest.mark.parametrize("value", ["CHANGE_ME_TO_A_LONG_RANDOM_DB_PASSWORD", "root"])
+def test_database_password_only_warns(clean_env, warnings_logged, value):
+    """SurrealDB keeps its first root password, so this must never stop the API."""
+    from api.main import _warn_about_secrets
 
     clean_env.setenv("OPEN_NOTEBOOK_PASSWORD", GOOD)
-    clean_env.setenv("OPEN_NOTEBOOK_ENCRYPTION_KEY", GOOD)
-    clean_env.setenv("SURREAL_PASSWORD", "root")
-    _check_secret_values()
+    clean_env.setenv("SURREAL_PASSWORD", value)
+    _warn_about_secrets()
+    assert any("SURREAL_PASSWORD" in line for line in warnings_logged)
+    assert not any(value in line for line in warnings_logged if value != "root")
 
 
-def test_startup_accepts_random_secrets(clean_env):
-    from api.main import _check_secret_values
+def test_short_secrets_warn_without_logging_the_value(clean_env, warnings_logged):
+    from api.main import _warn_about_secrets
+
+    clean_env.setenv("OPEN_NOTEBOOK_PASSWORD", "Ab3-xyz")
+    _warn_about_secrets()
+    assert any("OPEN_NOTEBOOK_PASSWORD" in line for line in warnings_logged)
+    assert not any("Ab3-xyz" in line for line in warnings_logged)
+
+
+def test_random_secrets_log_nothing(clean_env, warnings_logged):
+    from api.main import _warn_about_secrets
 
     clean_env.setenv("OPEN_NOTEBOOK_PASSWORD", GOOD)
     clean_env.setenv("OPEN_NOTEBOOK_ENCRYPTION_KEY", "kP9fV2qL7zXc4Rt1Wm8Yb6Na")
     clean_env.setenv("SURREAL_PASSWORD", "Zr5-Hq2Lm8Tv3Xc7")
-    _check_secret_values()
-
-
-def test_startup_allows_missing_password_check_to_handle_unset(clean_env):
-    """An unset password is handled by the existing fail-closed check, not here."""
-    from api.main import _check_secret_values
-
-    _check_secret_values()
+    _warn_about_secrets()
+    assert not warnings_logged

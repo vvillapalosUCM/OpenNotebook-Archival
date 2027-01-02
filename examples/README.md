@@ -15,7 +15,7 @@ This folder contains different `docker-compose.yml` configurations for various u
 
 **Setup:**
 1. Copy to the repository root as `docker-compose.yml`
-2. Copy `.env.example` to `.env` and replace every `CHANGE_ME` value with a long random string (the API refuses to start with template or weak values)
+2. Copy `.env.example` to `.env` and replace every `CHANGE_ME` value with a long random string (the API serves no data while the password is a template or weak value)
 3. Run: `docker compose up -d --build`
 4. Download models (see file comments for commands)
 5. Configure all providers in UI (detailed instructions in file)
@@ -41,7 +41,7 @@ This folder contains different `docker-compose.yml` configurations for various u
 
 **Setup:**
 1. Copy to the repository root as `docker-compose.yml`
-2. Copy `.env.example` to `.env` and replace every `CHANGE_ME` value with a long random string (the API refuses to start with template or weak values)
+2. Copy `.env.example` to `.env` and replace every `CHANGE_ME` value with a long random string (the API serves no data while the password is a template or weak value)
 3. Run: `docker compose up -d --build`
 4. Download speech models (see file for commands)
 5. Configure cloud LLM + local Speaches in UI
@@ -63,7 +63,7 @@ This folder contains different `docker-compose.yml` configurations for various u
 
 **Setup:**
 1. Copy to the repository root as `docker-compose.yml`
-2. Copy `.env.example` to `.env` and replace every `CHANGE_ME` value with a long random string (the API refuses to start with template or weak values)
+2. Copy `.env.example` to `.env` and replace every `CHANGE_ME` value with a long random string (the API serves no data while the password is a template or weak value)
 3. Run: `docker compose up -d --build`
 4. Pull a model: `docker compose exec ollama ollama pull mistral`
 5. Configure in UI: Settings → API Keys → Add Ollama (URL: `http://ollama:11434`)
@@ -114,7 +114,8 @@ See [Development Guide](../docs/7-DEVELOPMENT/index.md)
    ```
 3. **Create** `.env` from `.env.example` and replace every `CHANGE_ME` value
    with a long random string (for example `openssl rand -base64 32`).
-   The API refuses to start with template or well-known weak values.
+   The API serves no data while the password is a template or well-known
+   weak value.
 4. **Run** the services:
    ```bash
    docker compose up -d --build

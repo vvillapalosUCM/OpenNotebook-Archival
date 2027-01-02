@@ -13,7 +13,7 @@ from loguru import logger
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from api.auth import PasswordAuthMiddleware
+from api.auth import PasswordAuthMiddleware, is_placeholder_secret
 from open_notebook.exceptions import (
     AuthenticationError,
     ConfigurationError,
@@ -80,50 +80,27 @@ ALLOWED_ORIGINS = _get_allowed_origins()
 PUBLIC_DOCS = _env_flag("OPEN_NOTEBOOK_PUBLIC_DOCS", "false")
 
 
-def _check_secret_values() -> None:
-    """Refuse to start with secrets copied from templates or documentation.
+def _warn_about_secrets() -> None:
+    """Log secrets that are short, or a database password anyone could guess.
 
-    The API password and the encryption key must not be placeholders or
-    well-known weak values: anyone who has read this repository knows them.
-    For the database password only template placeholders are fatal; weak
-    values such as "root" produce a warning, because the database is normally
-    reachable only inside the Docker network.
+    These only warn. The password itself is enforced by PasswordAuthMiddleware,
+    and the other two cannot be changed in .env alone: a new encryption key
+    invalidates the stored provider keys, and SurrealDB keeps the root
+    password it was first started with. Secret values are never logged.
     """
-    problems: list[str] = []
-
-    for var, label in (
-        ("OPEN_NOTEBOOK_PASSWORD", "API password"),
-        ("OPEN_NOTEBOOK_ENCRYPTION_KEY", "encryption key"),
-    ):
-        issue = classify_secret(get_secret_from_env(var))
-        if issue in ("placeholder", "weak"):
-            problems.append(
-                f"{var} ({label}) is set to a {'template placeholder' if issue == 'placeholder' else 'well-known weak value'}."
-            )
-        elif issue == "short":
+    for var in ("OPEN_NOTEBOOK_PASSWORD", "OPEN_NOTEBOOK_ENCRYPTION_KEY"):
+        if classify_secret(get_secret_from_env(var)) == "short":
             logger.warning(
-                f"{var} ({label}) is shorter than {MIN_RECOMMENDED_LENGTH} characters. "
+                f"{var} is shorter than {MIN_RECOMMENDED_LENGTH} characters. "
                 "Use a longer random value."
             )
 
-    db_password = os.getenv("SURREAL_PASSWORD") or os.getenv("SURREAL_PASS")
-    db_issue = classify_secret(db_password)
-    if db_issue == "placeholder":
-        problems.append("SURREAL_PASSWORD (database password) is set to a template placeholder.")
-    elif db_issue in ("weak", "short"):
+    if classify_secret(os.getenv("SURREAL_PASSWORD") or os.getenv("SURREAL_PASS")):
         logger.warning(
-            "SURREAL_PASSWORD (database password) is weak. This is only acceptable "
-            "while the database port is not published outside the Docker network."
-        )
-
-    if problems:
-        raise RuntimeError(
-            "Refusing to start: "
-            + " ".join(problems)
-            + " Replace these values in your .env file with long random strings "
-            "(for example: openssl rand -base64 32). If you change "
-            "OPEN_NOTEBOOK_ENCRYPTION_KEY, provider API keys already stored in the "
-            "database can no longer be decrypted and must be entered again."
+            "SURREAL_PASSWORD (database password) is an example, weak or short "
+            "value. This is only acceptable while the database port is not "
+            "published outside this computer. To change it, change it in "
+            "SurrealDB as well as in .env."
         )
 
 
@@ -170,9 +147,6 @@ async def lifespan(app: FastAPI):
     # Startup: Security checks
     logger.info("Starting API initialization...")
 
-    # Security check: placeholder or well-known weak secrets (fail-closed)
-    _check_secret_values()
-
     # Security check: Encryption key
     if not get_secret_from_env("OPEN_NOTEBOOK_ENCRYPTION_KEY"):
         logger.warning(
@@ -180,6 +154,16 @@ async def lifespan(app: FastAPI):
             "API key encryption will fail until this is configured. "
             "Set OPEN_NOTEBOOK_ENCRYPTION_KEY to any secret string."
         )
+
+    elif is_placeholder_secret(get_secret_from_env("OPEN_NOTEBOOK_ENCRYPTION_KEY")):
+        logger.critical(
+            "OPEN_NOTEBOOK_ENCRYPTION_KEY is an example or well-known weak value. "
+            "Stored API keys are effectively "
+            "unprotected. Set a long random value (existing credentials must be "
+            "re-entered after changing it)."
+        )
+
+    _warn_about_secrets()
 
     if PUBLIC_DOCS:
         logger.warning(
@@ -189,6 +173,12 @@ async def lifespan(app: FastAPI):
         )
 
     # Security check: Authentication password (fail-closed)
+    if is_placeholder_secret(get_secret_from_env("OPEN_NOTEBOOK_PASSWORD")):
+        logger.critical(
+            "OPEN_NOTEBOOK_PASSWORD is an example or well-known weak value. "
+            "Protected endpoints will answer 503 until a real password "
+            "is configured."
+        )
     if not get_secret_from_env("OPEN_NOTEBOOK_PASSWORD"):
         if _env_flag("OPEN_NOTEBOOK_ALLOW_NO_PASSWORD", "false"):
             logger.critical(

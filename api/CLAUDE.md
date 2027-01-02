@@ -93,7 +93,7 @@ FastAPI application serving three architectural layers: routes (HTTP endpoints),
 ## Important Quirks & Gotchas
 
 - **Migration auto-run**: Database schema migrations run on every API startup (via lifespan); no manual migration steps
-- **PasswordAuthMiddleware is a single shared password**: designed for one person on one computer; the API refuses to start without it or with a placeholder/weak value (see `open_notebook/utils/secret_policy.py`)
+- **PasswordAuthMiddleware is a single shared password**: designed for one person on one computer; the API refuses to start without it, and protected endpoints answer 503 while it is an example or well-known weak value (see `open_notebook/utils/secret_policy.py`)
 - **No request rate limiting**: No built-in rate limiting; deployment must add via proxy/middleware
 - **Service state is stateless**: Services don't cache results; each request re-queries database/AI models
 - **Graph invocation is blocking**: chat/podcast workflows may take minutes; no timeout handling in services
@@ -210,7 +210,7 @@ No changes to authentication. The `credentials` router uses the same `PasswordAu
 
 **Auth Flow** (unchanged from `api/auth.py`):
 - `PasswordAuthMiddleware`: Global middleware checking `Authorization: Bearer {password}` header
-- No default password: `OPEN_NOTEBOOK_PASSWORD` is required, and template or weak values are rejected at startup
+- No default password: `OPEN_NOTEBOOK_PASSWORD` is required, and protected endpoints answer 503 while it is an example or well-known weak value
 - Docker secrets support via `OPEN_NOTEBOOK_PASSWORD_FILE`
 
 ### Connection Testing (`open_notebook/ai/connection_tester.py`)

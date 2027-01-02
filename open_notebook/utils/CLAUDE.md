@@ -195,7 +195,7 @@ for item in context_items:
 
 ### secret_policy.py
 - **classify_secret(value)**: Returns `"placeholder"`, `"weak"`, `"short"` or `None` for a secret value
-- Used by `api/main.py` at startup: placeholder or weak `OPEN_NOTEBOOK_PASSWORD` / `OPEN_NOTEBOOK_ENCRYPTION_KEY` stop the API; a placeholder `SURREAL_PASSWORD` stops it, a weak one only warns
+- Used by `api/auth.py` (an example or weak `OPEN_NOTEBOOK_PASSWORD` makes protected endpoints answer 503) and by `api/main.py` (startup warnings for `OPEN_NOTEBOOK_ENCRYPTION_KEY`, `SURREAL_PASSWORD` and short values)
 - When adding a new example secret to docs or templates, check that `classify_secret` flags it
 
 ### encryption.py
@@ -228,7 +228,7 @@ encrypted_api_key = encrypt_value(api_key)
 # Decrypt when reading from database
 decrypted_api_key = decrypt_value(encrypted_api_key)
 
-# Set a long random string as encryption key (template or weak values are
-# rejected at API startup, see secret_policy.py):
+# Set a long random string as encryption key (template or weak values
+# log a critical warning at API startup, see secret_policy.py):
 # OPEN_NOTEBOOK_ENCRYPTION_KEY=$(openssl rand -base64 32)
 ```

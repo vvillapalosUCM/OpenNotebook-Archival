@@ -1,9 +1,11 @@
 """
 Detection of placeholder and well-known weak secrets.
 
-The API refuses to start when OPEN_NOTEBOOK_PASSWORD or
-OPEN_NOTEBOOK_ENCRYPTION_KEY still holds a value copied from a template or
-from the documentation, because anyone who has read this repository knows it.
+Anyone who has read this repository knows the values used in its templates and
+documentation. While OPEN_NOTEBOOK_PASSWORD is one of them, or a well-known
+weak value, protected endpoints answer 503 (see api/auth.py). The encryption
+key and the database password only log a warning, because changing them in
+.env alone would lock existing installations out of their own data.
 
 Classification works on a normalised form (lower case, letters and digits
 only), so "CHANGE_ME", "change-me" and "⚠️_CAMBIAR_ESTO_..." are all caught.
