@@ -1,0 +1,59 @@
+# Temporal: arranca las imágenes antes y después del lote de dependencias. No fusionar.
+name: Verificación de arranque
+on:
+  push:
+    branches: ['verificacion/arranque-lote']
+permissions:
+  contents: read
+concurrency:
+  group: verificacion-arranque
+  cancel-in-progress: true
+jobs:
+  arranque:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        rama: [main, lote/dependencias-2027-01]
+        imagen: [compose, single]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { path: prueba, persist-credentials: false }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { path: app, ref: "${{ matrix.rama }}", persist-credentials: false }
+      - name: Espacio
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc; df -h / | tail -1
+      - name: Configuración de un solo uso
+        working-directory: app
+        run: |
+          C=$(openssl rand -hex 20); E=$(openssl rand -hex 32); D=$(openssl rand -hex 20)
+          for v in "$C" "$E" "$D"; do echo "::add-mask::$v"; done
+          echo "CLAVE=$C" >> "$GITHUB_ENV"
+          sed -e "s/^OPEN_NOTEBOOK_ENCRYPTION_KEY=.*/OPEN_NOTEBOOK_ENCRYPTION_KEY=$E/" -e "s/^OPEN_NOTEBOOK_PASSWORD=.*/OPEN_NOTEBOOK_PASSWORD=$C/" -e "s/^SURREAL_ROOT_PASSWORD=.*/SURREAL_ROOT_PASSWORD=$D/" .env.example > .env
+          { cat .env; echo "SURREAL_URL=ws://localhost:8000/rpc"; echo "SURREAL_USER=open_notebook"; echo "SURREAL_PASSWORD=$D"; } > ../single.env
+      - name: Construir y arrancar (compose)
+        if: matrix.imagen == 'compose'
+        working-directory: app
+        run: docker compose up -d --build --quiet-pull 2>&1 | tail -15
+      - name: Construir y arrancar (single)
+        if: matrix.imagen == 'single'
+        working-directory: app
+        run: |
+          docker build -q -f Dockerfile.single -t prueba-single .
+          docker run -d --name on-app --env-file ../single.env -p 127.0.0.1:8502:8502 -p 127.0.0.1:5055:5055 prueba-single
+      - name: Esperar
+        run: |
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:5055/health >/dev/null && curl -sf -o /dev/null http://127.0.0.1:8502/login && echo "lista en $((i*3)) s" && exit 0; sleep 3; done
+          echo "no ha arrancado"; docker logs --tail 80 on-app; exit 1
+      - name: Recorrido
+        run: node prueba/verificacion/arranque.mjs
+      - name: Estado final
+        if: always()
+        run: |
+          docker exec on-app node --version; docker inspect on-app --format 'reinicios={{.RestartCount}} estado={{.State.Status}}'
+          docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep -iE 'single|archival'
+          echo "--- errores en el registro"; docker logs on-app 2>&1 | grep -iE "error|traceback|exception|exited|FATAL" | sort | uniq -c | sort -rn | head -25
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with: { name: "capturas-${{ strategy.job-index }}", path: capturas, retention-days: 1 }
