@@ -1,12 +1,12 @@
 # =============================================================================
 # Frontend builder stage
 # -----------------------------------------------------------------------------
-# Next.js 16 requires Node.js >= 20.9.0. Debian bookworm's apt ships Node 18,
-# so the frontend is built in a dedicated node:20 stage. The bookworm tag is
+# i18next 27 requires Node.js >= 22. Debian bookworm's apt ships Node 18,
+# so the frontend is built in a dedicated node:22 stage. The bookworm tag is
 # chosen so the glibc matches the Python runtime stage below.
 # =============================================================================
 # pinned — update periodically
-FROM node:20-bookworm-slim AS frontend-builder
+FROM node:22-bookworm-slim AS frontend-builder
 
 WORKDIR /app/frontend
 
@@ -25,7 +25,7 @@ RUN npm run build
 # Python backend builder stage
 # -----------------------------------------------------------------------------
 # Node.js/NPM are intentionally NOT installed here anymore: the frontend is
-# built in the dedicated node:20-bookworm-slim stage above.
+# built in the dedicated node:22-bookworm-slim stage above.
 # =============================================================================
 # pinned — update periodically
 FROM python:3.12.13-slim-bookworm AS builder
@@ -67,9 +67,9 @@ RUN mkdir -p /app/tiktoken-cache && \
 # =============================================================================
 # Runtime stage
 # -----------------------------------------------------------------------------
-# Node.js 20 is pulled from the official node image rather than apt because
+# Node.js 22 is pulled from the official node image rather than apt because
 # Debian bookworm's apt ships Node 18 and Next.js 16's standalone server.js
-# requires Node >= 20.9.0. The node:20-bookworm-slim base gives us the same
+# requires Node >= 20.9.0 (i18next 27, >= 22). The node:22-bookworm-slim base gives us the same
 # glibc/Debian release as python:3.12.13-slim-bookworm, so the binary is
 # drop-in compatible without needing a curl|bash installer.
 # =============================================================================
@@ -89,8 +89,10 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
 # Install uv — pinned to same version as builder stage
 COPY --from=ghcr.io/astral-sh/uv:0.11.6 /uv /uvx /bin/
 
-# Node.js 20 runtime (binary copy from the official slim image)
-COPY --from=node:20-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+# Node.js 22 runtime (binary copy from the official slim image)
+COPY --from=node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+# Fail the build if the copied binary cannot run on this base
+RUN node --version
 
 WORKDIR /app
 
@@ -122,7 +124,7 @@ ENV TIKTOKEN_CACHE_DIR=/app/tiktoken-cache
 # Bind Next.js to all interfaces (required for Docker networking and reverse proxies)
 ENV HOSTNAME=0.0.0.0
 
-# Copy the built frontend from the Node 20 builder stage
+# Copy the built frontend from the Node 22 builder stage
 COPY --from=frontend-builder /app/frontend/.next/standalone /app/frontend/
 COPY --from=frontend-builder /app/frontend/.next/static /app/frontend/.next/static
 COPY --from=frontend-builder /app/frontend/public /app/frontend/public

@@ -5,7 +5,7 @@ Clone the repository and run locally. **For developers and contributors.**
 ## Prerequisites
 
 - **Python 3.11+** - [Download](https://www.python.org/)
-- **Node.js 18+** - [Download](https://nodejs.org/)
+- **Node.js 22+** - [Download](https://nodejs.org/)
 - **Git** - [Download](https://git-scm.com/)
 - **Docker** (for SurrealDB) - [Download](https://docker.com/)
 - **uv** (Python package manager) - `curl -LsSf https://astral.sh/uv/install.sh | sh`
