@@ -11,6 +11,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
 from open_notebook.utils.encryption import get_secret_from_env
+from open_notebook.utils.secret_policy import classify_secret
 
 
 def _env_int(name: str, default: int) -> int:
@@ -61,17 +62,14 @@ def secrets_match(candidate: Optional[str], expected: Optional[str]) -> bool:
     return matched or matched_wire
 
 
-# Values shipped in .env.example / .env.hardened. Anyone can read them in the
-# public repository, so a deployment still using one has no real password.
-_PLACEHOLDER_MARKERS = ("CHANGE_ME", "CAMBIAR_ESTO")
-
-
 def is_placeholder_secret(value: Optional[str]) -> bool:
-    """True when ``value`` is one of the example secrets from the templates."""
-    if not value:
-        return False
-    upper = value.upper()
-    return any(marker in upper for marker in _PLACEHOLDER_MARKERS)
+    """True when ``value`` is publicly known and therefore protects nothing.
+
+    Covers the example values from the templates and the documentation, and
+    well-known weak values such as ``admin``. See
+    ``open_notebook/utils/secret_policy.py``.
+    """
+    return classify_secret(value) in ("placeholder", "weak")
 
 
 _HOST_HEADER_RE = re.compile(
@@ -105,7 +103,7 @@ class PasswordAuthMiddleware(BaseHTTPMiddleware):
     - optional temporary blocking after repeated failures;
     - optional trust of proxy headers only when explicitly enabled;
     - passwords with non-ASCII characters are compared as bytes;
-    - the example passwords from the .env templates are refused;
+    - example passwords and well-known weak ones are refused;
     - requests without credentials are answered 401 but do not count towards
       the lockout (only wrong credentials do).
     """
@@ -178,14 +176,15 @@ class PasswordAuthMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         if self.password_is_placeholder:
-            # The configured password is the public example value from the
-            # .env templates: refuse to serve protected data until it is changed.
+            # The configured password is publicly known (template, documentation
+            # or well-known weak value): refuse to serve protected data until it
+            # is changed.
             return JSONResponse(
                 status_code=503,
                 content={
                     "detail": (
-                        "OPEN_NOTEBOOK_PASSWORD still holds the example value from "
-                        "the .env template. Set a real password and restart."
+                        "OPEN_NOTEBOOK_PASSWORD is an example or well-known weak "
+                        "value. Set a real password and restart."
                     )
                 },
             )

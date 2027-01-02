@@ -49,6 +49,7 @@ from api.routers import (
 from api.routers import commands as commands_router
 from open_notebook.database.async_migrate import AsyncMigrationManager
 from open_notebook.utils.encryption import get_secret_from_env
+from open_notebook.utils.secret_policy import MIN_RECOMMENDED_LENGTH, classify_secret
 
 # Import commands to register them in the API process
 try:
@@ -77,6 +78,30 @@ def _get_allowed_origins() -> list[str]:
 
 ALLOWED_ORIGINS = _get_allowed_origins()
 PUBLIC_DOCS = _env_flag("OPEN_NOTEBOOK_PUBLIC_DOCS", "false")
+
+
+def _warn_about_secrets() -> None:
+    """Log secrets that are short, or a database password anyone could guess.
+
+    These only warn. The password itself is enforced by PasswordAuthMiddleware,
+    and the other two cannot be changed in .env alone: a new encryption key
+    invalidates the stored provider keys, and SurrealDB keeps the root
+    password it was first started with. Secret values are never logged.
+    """
+    for var in ("OPEN_NOTEBOOK_PASSWORD", "OPEN_NOTEBOOK_ENCRYPTION_KEY"):
+        if classify_secret(get_secret_from_env(var)) == "short":
+            logger.warning(
+                f"{var} is shorter than {MIN_RECOMMENDED_LENGTH} characters. "
+                "Use a longer random value."
+            )
+
+    if classify_secret(os.getenv("SURREAL_PASSWORD") or os.getenv("SURREAL_PASS")):
+        logger.warning(
+            "SURREAL_PASSWORD (database password) is an example, weak or short "
+            "value. This is only acceptable while the database port is not "
+            "published outside this computer. To change it, change it in "
+            "SurrealDB as well as in .env."
+        )
 
 
 def _get_request_origin(request: Request) -> str | None:
@@ -132,17 +157,26 @@ async def lifespan(app: FastAPI):
 
     elif is_placeholder_secret(get_secret_from_env("OPEN_NOTEBOOK_ENCRYPTION_KEY")):
         logger.critical(
-            "OPEN_NOTEBOOK_ENCRYPTION_KEY still holds the example value from the "
-            ".env template, which is public. Stored API keys are effectively "
+            "OPEN_NOTEBOOK_ENCRYPTION_KEY is an example or well-known weak value. "
+            "Stored API keys are effectively "
             "unprotected. Set a long random value (existing credentials must be "
             "re-entered after changing it)."
+        )
+
+    _warn_about_secrets()
+
+    if PUBLIC_DOCS:
+        logger.warning(
+            "OPEN_NOTEBOOK_PUBLIC_DOCS=true: /docs, /redoc and /openapi.json are "
+            "served WITHOUT authentication and describe every API endpoint. "
+            "Set it back to false when you no longer need them."
         )
 
     # Security check: Authentication password (fail-closed)
     if is_placeholder_secret(get_secret_from_env("OPEN_NOTEBOOK_PASSWORD")):
         logger.critical(
-            "OPEN_NOTEBOOK_PASSWORD still holds the example value from the .env "
-            "template. Protected endpoints will answer 503 until a real password "
+            "OPEN_NOTEBOOK_PASSWORD is an example or well-known weak value. "
+            "Protected endpoints will answer 503 until a real password "
             "is configured."
         )
     if not get_secret_from_env("OPEN_NOTEBOOK_PASSWORD"):

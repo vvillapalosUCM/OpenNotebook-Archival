@@ -105,6 +105,12 @@ export const useAuthStore = create<AuthState>()(
               errorMessage = 'Invalid password. Please try again.'
             } else if (response.status === 403) {
               errorMessage = 'Access denied. Please check your credentials.'
+            } else if (response.status === 503) {
+              // The API refuses example or weak passwords and says so in `detail`
+              const body = await response.json().catch(() => null)
+              errorMessage = typeof body?.detail === 'string'
+                ? body.detail
+                : 'Server error. Please try again later.'
             } else if (response.status >= 500) {
               errorMessage = 'Server error. Please try again later.'
             } else {
