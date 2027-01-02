@@ -6,6 +6,22 @@ const fallos = [], espera = (ms) => new Promise((r) => setTimeout(r, ms))
 const ok = (c, n, d = '') => { console.log(`${c ? 'OK   ' : 'FALLO'} ${n}${d ? ' · ' + d : ''}`); if (!c) fallos.push(n) }
 mkdirSync('capturas', { recursive: true })
 const api = async (m, r, b) => { const x = await fetch(API + r, { method: m, headers: { Authorization: `Bearer ${CLAVE}`, 'Content-Type': 'application/json' }, body: b && JSON.stringify(b) }); let j = null; try { j = await x.json() } catch {} return { s: x.status, j } }
+if (process.env.MODO === 'rechazo') {
+  ok((await fetch(API + '/health')).status === 200, 'La API arranca y responde en /health')
+  const r = await api('GET', '/api/notebooks'); ok(r.s === 503, 'No da acceso a los datos', `HTTP ${r.s} ${r.j?.detail}`)
+  const c = spawn('google-chrome', ['--headless=new', '--no-sandbox', '--disable-gpu', '--remote-debugging-port=9333', '--user-data-dir=/tmp/perfil', 'about:blank'], { stdio: 'ignore' })
+  for (let i = 0; i < 40; i++) { try { await fetch('http://127.0.0.1:9333/json/version'); break } catch { await espera(500) } }
+  const w = new WebSocket((await (await fetch('http://127.0.0.1:9333/json/new?' + encodeURIComponent(WEB + '/login'), { method: 'PUT' })).json()).webSocketDebuggerUrl); await new Promise((r) => (w.onopen = r))
+  let n = 0; const pd = new Map(); w.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) { pd.get(m.id)?.(m.result); pd.delete(m.id) } }
+  const js = (expression) => new Promise((r) => { pd.set(++n, (x) => r(x?.result?.value)); w.send(JSON.stringify({ id: n, method: 'Runtime.evaluate', params: { expression, returnByValue: true } })) })
+  for (let i = 0; i < 50 && !(await js("!!document.querySelector('input[type=password]')")); i++) await espera(500)
+  await js("document.querySelector('input[type=password]').focus()"); await new Promise((r) => { pd.set(++n, r); w.send(JSON.stringify({ id: n, method: 'Input.insertText', params: { text: CLAVE } })) })
+  await espera(300); await js("document.querySelector('button[type=submit]').click()"); await espera(3000)
+  const txt = (await js('document.body.innerText')) || ''
+  ok(txt.includes('OPEN_NOTEBOOK_PASSWORD is an example'), 'La pantalla de acceso explica el motivo', (txt.match(/.*OPEN_NOTEBOOK_PASSWORD.*/) || ['sin mensaje'])[0])
+  c.kill(); console.log(fallos.length ? 'RESULTADO: con fallos' : 'RESULTADO: todo correcto'); process.exit(fallos.length ? 1 : 0)
+}
+if (process.env.PREVIO) ok(((await api('GET', '/api/notebooks')).j || []).some((x) => x.name === 'Cuaderno de prueba'), 'Conserva el cuaderno creado antes de actualizar')
 // --- API
 ok((await fetch(API + '/api/notebooks')).status === 401, 'API rechaza sin contraseña')
 const cu = await api('POST', '/api/notebooks', { name: 'Cuaderno de prueba', description: 'Arranque' })

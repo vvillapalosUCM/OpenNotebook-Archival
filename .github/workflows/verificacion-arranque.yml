@@ -1,4 +1,4 @@
-# Temporal: arranca las imágenes antes y después del lote de dependencias. No fusionar.
+# Temporal: arranca la aplicación con distintas configuraciones. No fusionar.
 name: Verificación de arranque
 on:
   push:
@@ -8,52 +8,65 @@ permissions:
 concurrency:
   group: verificacion-arranque
   cancel-in-progress: true
+env:
+  RAMA: seguridad/secretos-y-ejemplos
 jobs:
   arranque:
+    name: ${{ matrix.caso }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        rama: [main, lote/dependencias-2027-01]
-        imagen: [compose, single]
+        caso: [nueva, actualizacion, debil, ejemplos]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with: { path: prueba, persist-credentials: false }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with: { path: app, ref: "${{ matrix.rama }}", persist-credentials: false }
-      - name: Espacio
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc; df -h / | tail -1
+        with: { path: app, ref: main, fetch-depth: 0, persist-credentials: false }
       - name: Configuración de un solo uso
         working-directory: app
+        env: { CASO: "${{ matrix.caso }}" }
         run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
           C=$(openssl rand -hex 20); E=$(openssl rand -hex 32); D=$(openssl rand -hex 20)
-          for v in "$C" "$E" "$D"; do echo "::add-mask::$v"; done
+          [ "$CASO" = debil ] && C=admin
+          cp .env.example .env; sed -i "s/^OPEN_NOTEBOOK_PASSWORD=.*/OPEN_NOTEBOOK_PASSWORD=$C/" .env
+          # «actualizacion» conserva la clave de cifrado y la contraseña de base de datos de ejemplo
+          [ "$CASO" = actualizacion ] || sed -i -e "s/^OPEN_NOTEBOOK_ENCRYPTION_KEY=.*/OPEN_NOTEBOOK_ENCRYPTION_KEY=$E/" -e "s/^SURREAL_ROOT_PASSWORD=.*/SURREAL_ROOT_PASSWORD=$D/" .env
           echo "CLAVE=$C" >> "$GITHUB_ENV"
-          sed -e "s/^OPEN_NOTEBOOK_ENCRYPTION_KEY=.*/OPEN_NOTEBOOK_ENCRYPTION_KEY=$E/" -e "s/^OPEN_NOTEBOOK_PASSWORD=.*/OPEN_NOTEBOOK_PASSWORD=$C/" -e "s/^SURREAL_ROOT_PASSWORD=.*/SURREAL_ROOT_PASSWORD=$D/" .env.example > .env
-          { cat .env; echo "SURREAL_URL=ws://localhost:8000/rpc"; echo "SURREAL_USER=open_notebook"; echo "SURREAL_PASSWORD=$D"; } > ../single.env
-      - name: Construir y arrancar (compose)
-        if: matrix.imagen == 'compose'
-        working-directory: app
-        run: docker compose up -d --build --quiet-pull 2>&1 | tail -15
-      - name: Construir y arrancar (single)
-        if: matrix.imagen == 'single'
-        working-directory: app
-        run: |
-          docker build -q -f Dockerfile.single -t prueba-single .
-          docker run -d --name on-app --env-file ../single.env -p 127.0.0.1:8502:8502 -p 127.0.0.1:5055:5055 prueba-single
-      - name: Esperar
-        run: |
+          cat > ../esperar.sh <<'S'
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:5055/health >/dev/null && curl -sf -o /dev/null http://127.0.0.1:8502/login && echo "lista en $((i*3)) s" && exit 0; sleep 3; done
           echo "no ha arrancado"; docker logs --tail 80 on-app; exit 1
+          S
+      - name: Instalación anterior (main) con datos
+        if: matrix.caso == 'actualizacion'
+        run: |
+          (cd app && docker compose up -d --build --quiet-pull 2>&1 | tail -3); bash esperar.sh; node prueba/verificacion/arranque.mjs | grep -E "FALLO|RESULTADO"
+      - name: Pasar a la rama del PR
+        working-directory: app
+        run: git checkout -q "origin/$RAMA" && git log -1 --format='%h %s'
+      - name: Validar los ejemplos
+        if: matrix.caso == 'ejemplos'
+        working-directory: app
+        run: |
+          cp .env docker.env; for f in examples/*.yml; do cp "$f" docker-compose.ejemplo.yml; docker compose -f docker-compose.ejemplo.yml config > /tmp/c.yml && echo "OK    $f: $(grep -c 'host_ip: 127.0.0.1' /tmp/c.yml) puertos locales de $(grep -c 'published:' /tmp/c.yml)"; grep -E "OLLAMA_API_BASE" /tmp/c.yml || true; done
+          mv .env sin.env; for v in ollama speaches full-local; do cp examples/docker-compose-$v.yml docker-compose.ejemplo.yml; if docker compose -f docker-compose.ejemplo.yml config >/dev/null 2>&1; then echo "FALLO $v acepta que falten secretos"; exit 1; else echo "OK    $v se detiene sin secretos"; fi; done; mv sin.env .env
+          cp examples/docker-compose-ollama.yml docker-compose.yml
+      - name: Construir y arrancar
+        working-directory: app
+        run: docker compose up -d --build --quiet-pull 2>&1 | tail -5; sed -i 's/on-app/$(docker compose -f app\/docker-compose.yml ps -q open_notebook)/' ../esperar.sh
+      - run: bash esperar.sh
       - name: Recorrido
+        env: { MODO: "${{ matrix.caso == 'debil' && 'rechazo' || '' }}", PREVIO: "${{ matrix.caso == 'actualizacion' && '1' || '' }}" }
         run: node prueba/verificacion/arranque.mjs
+      - name: Ollama del ejemplo
+        if: matrix.caso == 'ejemplos'
+        working-directory: app
+        run: docker compose exec -T open_notebook sh -c 'echo $OLLAMA_API_BASE; curl -s $OLLAMA_API_BASE/api/version'
       - name: Estado final
         if: always()
+        working-directory: app
         run: |
-          docker exec on-app node --version; docker inspect on-app --format 'reinicios={{.RestartCount}} estado={{.State.Status}}'
-          docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep -iE 'single|archival'
-          echo "--- errores en el registro"; docker logs on-app 2>&1 | grep -iE "error|traceback|exception|exited|FATAL" | sort | uniq -c | sort -rn | head -25
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with: { name: "capturas-${{ strategy.job-index }}", path: capturas, retention-days: 1 }
+          I=$(docker compose ps -q open_notebook); docker inspect "$I" --format 'reinicios={{.RestartCount}} estado={{.State.Status}}'
+          echo "--- avisos"; docker logs "$I" 2>&1 | grep -E "WARNING|CRITICAL|ERROR|Traceback" | cut -c1-260 | sort | uniq -c | sort -rn | head -20
